@@ -9,6 +9,7 @@ import {
   isRestricted,
   requireIdempotencyKey,
 } from "../helpers/write-mode.js";
+import { LineItemTrackingInput } from "../helpers/line-item-tracking.js";
 
 interface BankTransactionLineItem {
   description: string;
@@ -16,6 +17,7 @@ interface BankTransactionLineItem {
   unitAmount: number;
   accountCode: string;
   taxType: string;
+  tracking?: LineItemTrackingInput;
 }
 
 type BankTransactionType = "RECEIVE" | "SPEND";

@@ -4,6 +4,7 @@ import { getClientHeaders } from "../helpers/get-client-headers.js";
 import { XeroClientResponse } from "../types/tool-response.js";
 import { BankTransaction } from "xero-node";
 import { assertNotReconciled } from "../helpers/write-mode.js";
+import { LineItemTrackingInput } from "../helpers/line-item-tracking.js";
 
 interface BankTransactionLineItem {
   description: string;
@@ -11,6 +12,7 @@ interface BankTransactionLineItem {
   unitAmount: number;
   accountCode: string;
   taxType: string;
+  tracking?: LineItemTrackingInput;
 }
 
 type BankTransactionType = "RECEIVE" | "SPEND";

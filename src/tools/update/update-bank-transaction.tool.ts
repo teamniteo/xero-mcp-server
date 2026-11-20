@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CreateXeroTool } from "../../helpers/create-xero-tool.js";
 import { updateXeroBankTransaction } from "../../handlers/update-xero-bank-transaction.handler.js";
 import { bankTransactionDeepLink } from "../../consts/deeplinks.js";
+import { lineItemTrackingSchema } from "../../helpers/line-item-tracking.js";
 
 const lineItemSchema = z.object({
   description: z.string(),
@@ -9,6 +10,7 @@ const lineItemSchema = z.object({
   unitAmount: z.number(),
   accountCode: z.string(),
   taxType: z.string(),
+  tracking: lineItemTrackingSchema,
 });
 
 const UpdateBankTransactionTool = CreateXeroTool(
