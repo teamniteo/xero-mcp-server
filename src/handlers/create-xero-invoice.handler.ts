@@ -3,6 +3,7 @@ import { XeroClientResponse } from "../types/tool-response.js";
 import { formatError } from "../helpers/format-error.js";
 import { Invoice, LineItemTracking } from "xero-node";
 import { getClientHeaders } from "../helpers/get-client-headers.js";
+import { assertInvoiceIsDraft } from "../helpers/write-mode.js";
 
 interface InvoiceLineItem {
   description: string;
@@ -38,6 +39,7 @@ async function createInvoice(
       : { reference: reference }),
     status: Invoice.StatusEnum.DRAFT,
   };
+  assertInvoiceIsDraft(invoice.status, "the new invoice");
 
   const response = await xeroClient.accountingApi.createInvoices(
     xeroClient.tenantId,

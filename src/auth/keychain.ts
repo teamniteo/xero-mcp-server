@@ -5,6 +5,9 @@ import { execFileSync } from "node:child_process";
 // service, keyed by account name.
 export const KEYCHAIN_SERVICE = "xero-mcp-server";
 
+// `security` exits with errSecItemNotFound when the item does not exist.
+export const ERR_SEC_ITEM_NOT_FOUND = 44;
+
 export interface SecretStore {
   get(account: string): string | null;
   set(account: string, secret: string): void;
@@ -18,15 +21,21 @@ function quote(value: string): string {
 export class KeychainStore implements SecretStore {
   constructor(private readonly service = KEYCHAIN_SERVICE) {}
 
+  // Only "item not found" means there is no value. Any other failure (a
+  // locked keychain, a denied access prompt, no `security` binary) is raised
+  // as itself, so it is not mistaken for a missing login.
   get(account: string): string | null {
     try {
       return execFileSync(
         "security",
         ["find-generic-password", "-s", this.service, "-a", account, "-w"],
-        { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
       ).trim();
-    } catch {
-      return null;
+    } catch (error) {
+      const e = error as { status?: number | null; stderr?: string | Buffer; message?: string };
+      if (e.status === ERR_SEC_ITEM_NOT_FOUND) return null;
+      const detail = String(e.stderr ?? "").trim() || e.message || String(error);
+      throw new Error(`Could not read "${account}" from the Keychain: ${detail}`);
     }
   }
 
