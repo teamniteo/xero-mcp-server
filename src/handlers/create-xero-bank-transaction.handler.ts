@@ -9,16 +9,10 @@ import {
   isRestricted,
   requireIdempotencyKey,
 } from "../helpers/write-mode.js";
+import { resolveLineItemTracking, trackingSignature } from "../helpers/line-item-tracking.js";
+import { BankTransactionLineItem as LineItemInput, BankTransactionType } from "../helpers/bank-transaction-line-item.js";
 
-interface BankTransactionLineItem {
-  description: string;
-  quantity: number;
-  unitAmount: number;
-  accountCode: string;
-  taxType: string;
-}
-
-type BankTransactionType = "RECEIVE" | "SPEND";
+type BankTransactionLineItem = Omit<LineItemInput, "lineItemID">;
 
 async function createBankTransaction(
   type: BankTransactionType,
@@ -31,6 +25,7 @@ async function createBankTransaction(
 ): Promise<BankTransaction | undefined> {
   const key = requireIdempotencyKey(idempotencyKey);
   await xeroClient.authenticate();
+  const resolvedLineItems = await resolveLineItemTracking(lineItems);
   if (isRestricted()) {
     await assertNoDuplicateBankTransaction({
       type,
@@ -39,6 +34,7 @@ async function createBankTransaction(
       date: date ?? "",
       subTotal: bankTransactionSubTotal(lineItems),
       reference,
+      tracking: trackingSignature(resolvedLineItems),
     });
   }
 
@@ -50,7 +46,7 @@ async function createBankTransaction(
     contact: {
       contactID: contactId
     },
-    lineItems: lineItems,
+    lineItems: resolvedLineItems,
     date: date ?? new Date().toISOString().split("T")[0],
     reference: reference,
     status: BankTransaction.StatusEnum.AUTHORISED,

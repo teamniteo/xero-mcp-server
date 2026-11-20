@@ -2,14 +2,9 @@ import { z } from "zod";
 import { CreateXeroTool } from "../../helpers/create-xero-tool.js";
 import { createXeroBankTransaction } from "../../handlers/create-xero-bank-transaction.handler.js";
 import { bankTransactionDeepLink } from "../../consts/deeplinks.js";
+import { bankTransactionLineItemSchema } from "../../helpers/bank-transaction-line-item.js";
 
-const lineItemSchema = z.object({
-  description: z.string(),
-  quantity: z.number(),
-  unitAmount: z.number(),
-  accountCode: z.string(),
-  taxType: z.string(),
-});
+const lineItemSchema = bankTransactionLineItemSchema.omit({ lineItemID: true });
 
 const CreateBankTransactionTool = CreateXeroTool(
   "create-bank-transaction",

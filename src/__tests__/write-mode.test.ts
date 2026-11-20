@@ -129,6 +129,27 @@ describe("write mode", () => {
     await expect(wm.assertNoDuplicateBankTransaction(fp)).resolves.toBeUndefined();
   });
 
+  it("asks Xero for a page so line items (and tracking) come back", async () => {
+    getBankTransactions.mockResolvedValueOnce({ body: { bankTransactions: [] } });
+    await wm.assertNoDuplicateBankTransaction(fp);
+    const args = getBankTransactions.mock.calls[0];
+    expect(args[4]).toBe(1);
+    expect(args[6]).toBe(1000);
+  });
+
+  it("tells same-day transactions apart by tracking", async () => {
+    const siLines = [{ tracking: [{ name: "Company", option: "Niteo SI" }] }];
+    const gmbhLines = [{ tracking: [{ name: "Company", option: "Niteo GmbH" }] }];
+    const si = "company=niteo si";
+    getBankTransactions.mockResolvedValueOnce({ body: { bankTransactions: [existing({ lineItems: gmbhLines })] } });
+    await expect(wm.assertNoDuplicateBankTransaction({ ...fp, tracking: si })).resolves.toBeUndefined();
+    getBankTransactions.mockResolvedValueOnce({ body: { bankTransactions: [existing({ lineItems: siLines })] } });
+    await expect(wm.assertNoDuplicateBankTransaction({ ...fp, tracking: si })).rejects.toThrow("already exists (old)");
+    // Without line items in the response tracking can't be compared, so the rest decides.
+    getBankTransactions.mockResolvedValueOnce({ body: { bankTransactions: [existing({})] } });
+    await expect(wm.assertNoDuplicateBankTransaction({ ...fp, tracking: si })).rejects.toThrow("already exists (old)");
+  });
+
   it("needs an explicit date for the duplicate check", async () => {
     await expect(wm.assertNoDuplicateBankTransaction({ ...fp, date: "" })).rejects.toThrow("explicit date");
   });

@@ -4,16 +4,8 @@ import { getClientHeaders } from "../helpers/get-client-headers.js";
 import { XeroClientResponse } from "../types/tool-response.js";
 import { BankTransaction } from "xero-node";
 import { assertNotReconciled } from "../helpers/write-mode.js";
-
-interface BankTransactionLineItem {
-  description: string;
-  quantity: number;
-  unitAmount: number;
-  accountCode: string;
-  taxType: string;
-}
-
-type BankTransactionType = "RECEIVE" | "SPEND";
+import { carryOverTracking, resolveLineItemTracking } from "../helpers/line-item-tracking.js";
+import { BankTransactionLineItem, BankTransactionType } from "../helpers/bank-transaction-line-item.js";
 
 async function getBankTransaction(bankTransactionId: string): Promise<BankTransaction | undefined> {
   await xeroClient.authenticate();
@@ -37,6 +29,10 @@ async function updateBankTransaction(
   reference?: string,
   date?: string
 ): Promise<BankTransaction | undefined> {
+  const newLineItems = lineItems
+    ? await resolveLineItemTracking(carryOverTracking(lineItems, existingBankTransaction.lineItems))
+    : undefined;
+
   // Build a minimal payload with only editable fields plus the attributes Xero
   // requires on update. Do NOT spread the fetched object: it carries read-only
   // computed fields (subTotal/total/totalTax, updatedDateUTC, etc.) that go
@@ -50,7 +46,7 @@ async function updateBankTransaction(
     currencyCode: existingBankTransaction.currencyCode,
     type: type ? BankTransaction.TypeEnum[type] : existingBankTransaction.type,
     contact: contactId ? { contactID: contactId } : existingBankTransaction.contact,
-    lineItems: lineItems ? lineItems : existingBankTransaction.lineItems,
+    lineItems: newLineItems ?? existingBankTransaction.lineItems,
     reference: reference ? reference : existingBankTransaction.reference,
     date: date ? date : existingBankTransaction.date
   };
