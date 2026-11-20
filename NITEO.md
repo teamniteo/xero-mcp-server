@@ -1,0 +1,31 @@
+# Niteo fork
+
+[teamniteo/xero-mcp-server](https://github.com/teamniteo/xero-mcp-server) (private): [XeroAPI/xero-mcp-server](https://github.com/XeroAPI/xero-mcp-server) plus Niteo's changes, on `main`. The `upstream` remote points at Xero's repo. Changes are kept in separate files where possible so upstream merges stay small.
+
+## What it adds
+
+- **`XERO_AUTH=keychain`** (`src/auth/`): PKCE login (`node dist/index.js login`) with the refresh token in the macOS Keychain (service `xero-mcp-server`). Every server process that uses the same client ID shares that token. Refreshes run under a lock directory in `~/Library/Caches/xero-mcp-server/`, because Xero rotates the refresh token on each use.
+- **Org pinned by name**: `XERO_TENANT_NAME` must equal a connected org's name exactly, or the server refuses to start. Upstream uses `tenants[0]`.
+- **`XERO_WRITE_MODE=restricted`** (`src/helpers/write-mode.ts`), the default with keychain auth:
+  - Write tools are allowlisted: create/update-bank-transaction, create/update-invoice, create/update-manual-journal, create-contact, create-attachment.
+  - Bank transactions need an `idempotencyKey` and an explicit date, are created with `isReconciled: false`, are refused if one with the same account, date, amount and reference exists, and can't be edited once reconciled.
+  - Manual journals are drafts only, both on create and on update.
+- **New tools** (`src/tools/niteo/`): `create-attachment` (files under `XERO_ATTACHMENT_ROOT` only), `list-bank-accounts`, `get-bank-summary`, `get-bank-statement` (experimental, calls `Reports/BankStatement` directly).
+
+## Setup
+
+1. Create a Xero app of type **PKCE** at developer.xero.com, with redirect URI `http://localhost:8977/callback`.
+2. `npm ci && npm run build`
+3. `XERO_CLIENT_ID=<id> node dist/index.js login`, and approve every org you need on Xero's consent screen.
+4. In the MCP client config, set `XERO_AUTH=keychain`, `XERO_CLIENT_ID`, `XERO_TENANT_NAME`, and optionally `XERO_ATTACHMENT_ROOT`.
+
+If Xero rejects a scope at login (`invalid_scope`), override the list with `XERO_SCOPES` (space-separated). The defaults are in `src/auth/login.ts`.
+
+## Updating from upstream
+
+```sh
+git fetch upstream && git merge upstream/main
+npm ci && npm test && npm run build
+```
+
+After merging, check that any new write tools upstream added are still absent in restricted mode (`src/__tests__/registered-tools.test.ts`).

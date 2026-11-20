@@ -8,6 +8,7 @@ import { xeroClient } from "../clients/xero-client.js";
 import { getClientHeaders } from "../helpers/get-client-headers.js";
 import { XeroClientResponse } from "../types/tool-response.js";
 import { formatError } from "../helpers/format-error.js";
+import { draftOnlyStatus } from "../helpers/write-mode.js";
 
 async function createManualJournal(
   narration: string,
@@ -77,7 +78,7 @@ export async function createXeroManualJournal(
       manualJournalLines,
       date,
       lineAmountTypes,
-      status,
+      draftOnlyStatus(status),
       url,
       showOnCashBasisReports,
     );

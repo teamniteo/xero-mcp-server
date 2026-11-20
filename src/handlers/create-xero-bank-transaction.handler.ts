@@ -3,6 +3,11 @@ import { XeroClientResponse } from "../types/tool-response.js";
 import { BankTransaction } from "xero-node";
 import { formatError } from "../helpers/format-error.js";
 import { getClientHeaders } from "../helpers/get-client-headers.js";
+import {
+  assertNoDuplicateBankTransaction,
+  isRestricted,
+  requireIdempotencyKey,
+} from "../helpers/write-mode.js";
 
 interface BankTransactionLineItem {
   description: string;
@@ -20,9 +25,19 @@ async function createBankTransaction(
   contactId: string,
   lineItems: BankTransactionLineItem[],
   reference?: string,
-  date?: string
+  date?: string,
+  idempotencyKey?: string
 ): Promise<BankTransaction | undefined> {
+  const key = requireIdempotencyKey(idempotencyKey);
   await xeroClient.authenticate();
+  if (isRestricted()) {
+    await assertNoDuplicateBankTransaction({
+      bankAccountId,
+      date: date ?? "",
+      subTotal: lineItems.reduce((s, l) => s + l.quantity * l.unitAmount, 0),
+      reference,
+    });
+  }
 
   const bankTransaction: BankTransaction = {
     type: BankTransaction.TypeEnum[type],
@@ -35,7 +50,9 @@ async function createBankTransaction(
     lineItems: lineItems,
     date: date ?? new Date().toISOString().split("T")[0],
     reference: reference,
-    status: BankTransaction.StatusEnum.AUTHORISED
+    status: BankTransaction.StatusEnum.AUTHORISED,
+    // Reconciling is matching against a statement line, which stays human work.
+    isReconciled: isRestricted() ? false : undefined
   };
 
   const response = await xeroClient.accountingApi.createBankTransactions(
@@ -45,7 +62,7 @@ async function createBankTransaction(
     }, // bankTransactions
     true, // summarizeErrors
     undefined, // unitdp
-    undefined, // idempotencyKey
+    key, // idempotencyKey
     getClientHeaders()
   );
 
@@ -60,10 +77,11 @@ export async function createXeroBankTransaction(
   contactId: string,
   lineItems: BankTransactionLineItem[],
   reference?: string,
-  date?: string
+  date?: string,
+  idempotencyKey?: string
 ): Promise<XeroClientResponse<BankTransaction>> {
   try {
-    const createdTransaction = await createBankTransaction(type, bankAccountId, contactId, lineItems, reference, date);
+    const createdTransaction = await createBankTransaction(type, bankAccountId, contactId, lineItems, reference, date, idempotencyKey);
   
     if (!createdTransaction) {
       throw new Error("Bank transaction creation failed.");

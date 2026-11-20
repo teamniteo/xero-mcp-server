@@ -25,10 +25,13 @@ const CreateBankTransactionTool = CreateXeroTool(
     reference: z.string().optional(),
     date: z.string()
       .optional()
-      .describe("If no date is provided, the date will default to today's date")
+      .describe("If no date is provided, the date will default to today's date. Required in restricted write mode."),
+    idempotencyKey: z.string()
+      .optional()
+      .describe("Stable key derived from the source document and line, e.g. 'sepa:<file>:<EndToEndId>'. Required in restricted write mode; resending the same key never creates a second transaction.")
   },
-  async ({ type, bankAccountId, contactId, lineItems, reference, date }) => {
-    const result = await createXeroBankTransaction(type, bankAccountId, contactId, lineItems, reference, date);
+  async ({ type, bankAccountId, contactId, lineItems, reference, date, idempotencyKey }) => {
+    const result = await createXeroBankTransaction(type, bankAccountId, contactId, lineItems, reference, date, idempotencyKey);
 
     if (result.isError) {
       return {

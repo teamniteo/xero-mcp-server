@@ -8,6 +8,7 @@ import { xeroClient } from "../clients/xero-client.js";
 import { getClientHeaders } from "../helpers/get-client-headers.js";
 import { XeroClientResponse } from "../types/tool-response.js";
 import { formatError } from "../helpers/format-error.js";
+import { assertManualJournalIsDraft, draftOnlyStatus } from "../helpers/write-mode.js";
 
 async function updateManualJournal(
   narration: string,
@@ -20,6 +21,7 @@ async function updateManualJournal(
   showOnCashBasisReports?: boolean,
 ): Promise<ManualJournal | undefined> {
   await xeroClient.authenticate();
+  await assertManualJournalIsDraft(manualJournalID);
 
   const manualJournal: ManualJournal = {
     narration,
@@ -32,7 +34,7 @@ async function updateManualJournal(
     })),
     date: date, // Optional: YYYY-MM-DD format
     lineAmountTypes: lineAmountTypes, // Optional: ManualJournal.LineAmountTypesEnum.EXCLUSIVE
-    status: status, // Optional: ManualJournal.StatusEnum.DRAFT
+    status: draftOnlyStatus(status), // Optional: ManualJournal.StatusEnum.DRAFT
     url: url, // Optional: URL link to a source document
     showOnCashBasisReports: showOnCashBasisReports, // Optional: default is true if not specified
   };

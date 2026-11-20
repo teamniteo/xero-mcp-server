@@ -3,6 +3,7 @@ import { formatError } from "../helpers/format-error.js";
 import { getClientHeaders } from "../helpers/get-client-headers.js";
 import { XeroClientResponse } from "../types/tool-response.js";
 import { BankTransaction } from "xero-node";
+import { assertNotReconciled } from "../helpers/write-mode.js";
 
 interface BankTransactionLineItem {
   description: string;
@@ -80,6 +81,7 @@ export async function updateXeroBankTransaction(
     if (!existingBankTransaction) {
       throw new Error(`Could not find bank transaction`);
     }
+    assertNotReconciled(existingBankTransaction);
 
     const updatedBankTransaction = await updateBankTransaction(
       bankTransactionId,
