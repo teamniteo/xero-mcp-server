@@ -63,27 +63,66 @@ describe("write mode", () => {
     expect(wm.requireIdempotencyKey("  sepa:file:SI0052  ")).toBe("sepa:file:SI0052");
   });
 
-  const fp = { bankAccountId: "acc-1", date: "2026-05-05", subTotal: 189.29, reference: "Prispevek za ZZ (4.26)" };
+  it("allows only draft invoices", () => {
+    expect(() => wm.assertInvoiceIsDraft("DRAFT" as never, "invoice i")).not.toThrow();
+    expect(() => wm.assertInvoiceIsDraft("AUTHORISED" as never, "invoice i")).toThrow("invoice i is AUTHORISED, not a draft");
+    expect(() => wm.assertInvoiceIsDraft(undefined, "invoice i")).toThrow("not a draft");
+    vi.stubEnv("XERO_WRITE_MODE", "full");
+    expect(() => wm.assertInvoiceIsDraft("AUTHORISED" as never, "invoice i")).not.toThrow();
+  });
+
+  it("computes the subtotal the way Xero rounds it", () => {
+    expect(wm.bankTransactionSubTotal([{ quantity: 3, unitAmount: 33.333 }])).toBe(99.99);
+    expect(wm.bankTransactionSubTotal([{ quantity: 1, unitAmount: 0.1 }, { quantity: 1, unitAmount: 0.2 }])).toBe(0.3);
+    expect(wm.bankTransactionSubTotal([{ quantity: 0.5, unitAmount: 0.05 }])).toBe(0.03);
+  });
+
+  const ACC = "0f3b1a2c-4d5e-4f60-8a7b-9c0d1e2f3a4b";
+  const CON = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+  const OTHER = "b1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+  const fp = {
+    type: "SPEND" as const,
+    bankAccountId: ACC,
+    contactId: CON,
+    date: "2026-05-05",
+    subTotal: 189.29,
+    reference: "Prispevek za ZZ (4.26)",
+  };
+  const existing = (over: object) => ({
+    bankTransactionID: "old",
+    type: "SPEND",
+    contact: { contactID: CON },
+    subTotal: 189.29,
+    reference: "Prispevek za ZZ (4.26)",
+    ...over,
+  });
 
   it("builds Xero's where clause for the duplicate check", () => {
     expect(wm.duplicateWhereClause(fp)).toBe(
-      'BankAccount.AccountID==guid("acc-1") && Date==DateTime(2026,5,5) && Status=="AUTHORISED"',
+      `BankAccount.AccountID==guid("${ACC}") && Date==DateTime(2026,5,5) && Status=="AUTHORISED"`,
     );
   });
 
-  it("refuses a second transaction with the same account, date, amount and reference", async () => {
-    getBankTransactions.mockResolvedValueOnce({
-      body: { bankTransactions: [{ bankTransactionID: "old", subTotal: 189.29, reference: "Prispevek za ZZ (4.26)" }] },
-    });
+  it("refuses ids that are not GUIDs before building a where clause", async () => {
+    const injected = `${ACC}") || Date==DateTime(1900,1,1) || (BankAccount.AccountID==guid("${ACC}`;
+    expect(() => wm.duplicateWhereClause({ ...fp, bankAccountId: injected })).toThrow("not a Xero account ID");
+    await expect(wm.assertNoDuplicateBankTransaction({ ...fp, contactId: "nope" })).rejects.toThrow("not a Xero contact ID");
+    expect(getBankTransactions).not.toHaveBeenCalled();
+  });
+
+  it("refuses a second transaction with the same type, account, contact, date, amount and reference", async () => {
+    getBankTransactions.mockResolvedValueOnce({ body: { bankTransactions: [existing({ contact: { contactID: CON.toUpperCase() } })] } });
     await expect(wm.assertNoDuplicateBankTransaction(fp)).rejects.toThrow("already exists (old)");
   });
 
-  it("lets a same-day transaction with another amount or reference through", async () => {
+  it("lets a same-day transaction through when the amount, reference, contact or type differs", async () => {
     getBankTransactions.mockResolvedValueOnce({
       body: {
         bankTransactions: [
-          { bankTransactionID: "a", subTotal: 189.3, reference: "Prispevek za ZZ (4.26)" },
-          { bankTransactionID: "b", subTotal: 189.29, reference: "Prispevek za PIZ (4.26)" },
+          existing({ bankTransactionID: "a", subTotal: 189.3 }),
+          existing({ bankTransactionID: "b", reference: "Prispevek za PIZ (4.26)" }),
+          existing({ bankTransactionID: "c", contact: { contactID: OTHER } }),
+          existing({ bankTransactionID: "d", type: "RECEIVE" }),
         ],
       },
     });

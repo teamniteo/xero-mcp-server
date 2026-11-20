@@ -3,6 +3,7 @@ import { XeroClientResponse } from "../types/tool-response.js";
 import { formatError } from "../helpers/format-error.js";
 import { Invoice, LineItemTracking } from "xero-node";
 import { getClientHeaders } from "../helpers/get-client-headers.js";
+import { assertInvoiceIsDraft } from "../helpers/write-mode.js";
 
 interface InvoiceLineItem {
   description: string;
@@ -74,6 +75,7 @@ export async function updateXeroInvoice(
     const existingInvoice = await getInvoice(invoiceId);
 
     const invoiceStatus = existingInvoice?.status;
+    assertInvoiceIsDraft(invoiceStatus, `invoice ${invoiceId}`);
 
     // Only allow updates to DRAFT invoices
     if (invoiceStatus !== Invoice.StatusEnum.DRAFT) {

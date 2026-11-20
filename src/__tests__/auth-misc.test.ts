@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../clients/xero-client.js", () => ({ xeroClient: {} }));
-const { authorizeUrl, DEFAULT_SCOPES } = await import("../auth/login.js");
+const { authorizeUrl, DEFAULT_SCOPES, loopbackHosts } = await import("../auth/login.js");
 const { resolveAttachmentPath } = await import("../handlers/create-xero-attachment.handler.js");
 
 describe("authorizeUrl", () => {
@@ -46,5 +46,18 @@ describe("resolveAttachmentPath", () => {
   it("cleans up", () => {
     rmSync(root, { recursive: true, force: true });
     rmSync(outsideDir, { recursive: true, force: true });
+  });
+});
+
+describe("loopbackHosts", () => {
+  it("listens on both loopback addresses for localhost", () => {
+    expect(loopbackHosts("localhost")).toEqual(["127.0.0.1", "::1"]);
+  });
+  it("listens on just the address given", () => {
+    expect(loopbackHosts("127.0.0.1")).toEqual(["127.0.0.1"]);
+    expect(loopbackHosts("[::1]")).toEqual(["::1"]);
+  });
+  it("refuses a redirect URI that is not loopback", () => {
+    expect(() => loopbackHosts("example.com")).toThrow("must point at localhost");
   });
 });

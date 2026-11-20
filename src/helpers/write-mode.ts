@@ -1,4 +1,4 @@
-import { BankTransaction, ManualJournal } from "xero-node";
+import { BankTransaction, Invoice, ManualJournal } from "xero-node";
 import { xeroClient } from "../clients/xero-client.js";
 import { getClientHeaders } from "./get-client-headers.js";
 
@@ -98,35 +98,63 @@ export function requireIdempotencyKey(key: string | undefined): string | undefin
   return key.trim();
 }
 
+// Invoices: only drafts may be created, and only drafts edited. The upstream
+// handlers do this today; checking here keeps it true if they change.
+export function assertInvoiceIsDraft(status: Invoice.StatusEnum | undefined, what: string): void {
+  if (isRestricted() && status !== Invoice.StatusEnum.DRAFT) {
+    throw new RestrictedModeError(`${what} is ${status ?? "missing a status"}, not a draft`);
+  }
+}
+
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+// The subtotal as Xero stores it with unitdp unset: each unit amount rounded
+// to 2 decimals, each line amount rounded, then summed.
+export function bankTransactionSubTotal(lines: { quantity: number; unitAmount: number }[]): number {
+  return round2(lines.reduce((s, l) => s + round2(l.quantity * round2(l.unitAmount)), 0));
+}
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export interface BankTransactionFingerprint {
+  type: "SPEND" | "RECEIVE";
   bankAccountId: string;
+  contactId: string;
   date: string; // YYYY-MM-DD
   subTotal: number;
   reference?: string;
 }
 
-// Xero's where-clause GUID and date syntax.
+// Xero's where-clause GUID and date syntax. The account ID goes into the
+// clause verbatim, so it must be a GUID.
 export function duplicateWhereClause(f: BankTransactionFingerprint): string {
+  if (!GUID.test(f.bankAccountId)) {
+    throw new RestrictedModeError(`bankAccountId "${f.bankAccountId}" is not a Xero account ID (GUID)`);
+  }
   const [y, m, d] = f.date.split("-").map(Number);
   return `BankAccount.AccountID==guid("${f.bankAccountId}") && Date==DateTime(${y},${m},${d}) && Status=="AUTHORISED"`;
 }
 
 export function isDuplicate(existing: BankTransaction, f: BankTransactionFingerprint): boolean {
   return (
+    String(existing.type ?? "") === f.type &&
+    (existing.contact?.contactID ?? "").toLowerCase() === f.contactId.toLowerCase() &&
     round2(Number(existing.subTotal ?? Number.NaN)) === round2(f.subTotal) &&
     (existing.reference ?? "") === (f.reference ?? "")
   );
 }
 
-// Refuse a second transaction with the same bank account, date, amount and
-// reference. The idempotency key only protects a retry within Xero's key
-// window; this catches the same payload sent again days later.
+// Refuse a second transaction with the same type, bank account, contact,
+// date, amount and reference. The idempotency key only protects a retry
+// within Xero's key window; this catches the same payload sent again days
+// later.
 export async function assertNoDuplicateBankTransaction(f: BankTransactionFingerprint): Promise<void> {
   if (!isRestricted()) return;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) {
     throw new RestrictedModeError("create-bank-transaction needs an explicit date (YYYY-MM-DD)");
+  }
+  if (!GUID.test(f.contactId)) {
+    throw new RestrictedModeError(`contactId "${f.contactId}" is not a Xero contact ID (GUID)`);
   }
   const res = await xeroClient.accountingApi.getBankTransactions(
     xeroClient.tenantId,
@@ -142,7 +170,7 @@ export async function assertNoDuplicateBankTransaction(f: BankTransactionFingerp
   const dup = (res.body.bankTransactions ?? []).find((t) => isDuplicate(t, f));
   if (dup) {
     throw new RestrictedModeError(
-      `a bank transaction with this account, date, amount and reference already exists (${dup.bankTransactionID})`,
+      `a ${f.type} bank transaction with this account, contact, date, amount and reference already exists (${dup.bankTransactionID})`,
     );
   }
 }

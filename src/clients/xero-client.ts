@@ -255,10 +255,6 @@ class KeychainXeroClient extends MCPXeroClient {
   override async updateTenants(): Promise<any[]> {
     throw new Error("updateTenants is disabled with XERO_AUTH=keychain");
   }
-
-  public async getAccessToken(): Promise<string> {
-    return this.tokens.getAccessToken();
-  }
 }
 
 export const xeroClient = keychain_auth

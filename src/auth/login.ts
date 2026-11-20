@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, IncomingMessage, Server, ServerResponse } from "node:http";
 import { KeychainStore } from "./keychain.js";
-import { TOKEN_URL, TokenManager } from "./token-manager.js";
+import { TokenManager } from "./token-manager.js";
 
 export const AUTHORIZE_URL = "https://login.xero.com/identity/connect/authorize";
 export const DEFAULT_REDIRECT_URI = "http://localhost:8977/callback";
@@ -61,16 +61,29 @@ function page(heading: string, detail: string): string {
 <h1>${esc(heading)}</h1><p>${esc(detail)}</p>`;
 }
 
+// The loopback addresses to listen on for a redirect URI's host. "localhost"
+// can resolve to ::1 or 127.0.0.1 depending on the browser, so it gets both.
+export function loopbackHosts(hostname: string): string[] {
+  const host = hostname.replace(/^\[|\]$/g, "");
+  if (host === "localhost") return ["127.0.0.1", "::1"];
+  if (host === "127.0.0.1" || host === "::1") return [host];
+  throw new Error(`XERO_REDIRECT_URI must point at localhost, 127.0.0.1 or [::1], not ${hostname}`);
+}
+
 // Serve exactly one request on the loopback redirect URI and return its query.
-// Bound to 127.0.0.1 so the code cannot arrive from anywhere but this machine.
+// Bound to loopback addresses only, so the code cannot arrive from anywhere
+// but this machine.
 function catchRedirect(redirectUri: string): Promise<URLSearchParams> {
   const url = new URL(redirectUri);
+  const hosts = loopbackHosts(url.hostname);
   return new Promise((resolve, reject) => {
+    const servers: Server[] = [];
+    const closeAll = () => servers.forEach((s) => s.close());
     const timer = setTimeout(() => {
-      server.close();
+      closeAll();
       reject(new Error("No answer from Xero within 5 minutes. Run login again."));
     }, CALLBACK_TIMEOUT_MS);
-    const server = createServer((req, res) => {
+    const handler = (req: IncomingMessage, res: ServerResponse) => {
       const got = new URL(req.url ?? "/", redirectUri);
       if (got.pathname !== url.pathname) {
         res.writeHead(404).end();
@@ -86,11 +99,24 @@ function catchRedirect(redirectUri: string): Promise<URLSearchParams> {
           : ["Unexpected redirect", "Xero sent neither a code nor an error. Check the terminal."];
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(page(heading, detail));
       clearTimeout(timer);
-      server.close();
+      closeAll();
       resolve(q);
-    });
-    server.on("error", reject);
-    server.listen(Number(url.port), "127.0.0.1");
+    };
+    // A host this machine has no address for (IPv6 turned off) is skipped;
+    // login fails only if no loopback address can be listened on.
+    let failed = 0;
+    for (const host of hosts) {
+      const server = createServer(handler);
+      servers.push(server);
+      server.on("error", (error: NodeJS.ErrnoException) => {
+        const unavailable = error.code === "EADDRNOTAVAIL" || error.code === "EAFNOSUPPORT";
+        if (unavailable && ++failed < hosts.length) return;
+        clearTimeout(timer);
+        closeAll();
+        reject(error);
+      });
+      server.listen(Number(url.port), host);
+    }
   });
 }
 
@@ -118,32 +144,9 @@ export async function login(): Promise<void> {
   const code = q.get("code");
   if (!code) throw new Error("Xero redirected back without a code.");
 
-  const res = await fetch(TOKEN_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-    body: [
-      ["grant_type", "authorization_code"],
-      ["client_id", clientId],
-      ["code", code],
-      ["redirect_uri", redirectUri],
-      ["code_verifier", verifier],
-    ]
-      .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
-      .join("&"),
-  });
-  if (!res.ok) throw new Error(`Token exchange failed (${res.status}): ${await res.text()}`);
-  const tokens = (await res.json()) as {
-    access_token: string;
-    refresh_token?: string;
-    expires_in: number;
-  };
-  if (!tokens.refresh_token) {
-    throw new Error("Xero returned no refresh token. Is offline_access among the scopes?");
-  }
-
   const manager = new TokenManager(clientId, new KeychainStore());
-  manager.saveTokens({ ...tokens, refresh_token: tokens.refresh_token });
-  const orgs = (await manager.connections(tokens.access_token)).filter(
+  const accessToken = await manager.exchangeCode(code, verifier, redirectUri);
+  const orgs = (await manager.connections(accessToken)).filter(
     (c) => c.tenantType === "ORGANISATION",
   );
   console.error("Logged in. Refresh token stored in the Keychain.");

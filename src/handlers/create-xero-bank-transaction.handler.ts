@@ -5,6 +5,7 @@ import { formatError } from "../helpers/format-error.js";
 import { getClientHeaders } from "../helpers/get-client-headers.js";
 import {
   assertNoDuplicateBankTransaction,
+  bankTransactionSubTotal,
   isRestricted,
   requireIdempotencyKey,
 } from "../helpers/write-mode.js";
@@ -32,9 +33,11 @@ async function createBankTransaction(
   await xeroClient.authenticate();
   if (isRestricted()) {
     await assertNoDuplicateBankTransaction({
+      type,
       bankAccountId,
+      contactId,
       date: date ?? "",
-      subTotal: lineItems.reduce((s, l) => s + l.quantity * l.unitAmount, 0),
+      subTotal: bankTransactionSubTotal(lineItems),
       reference,
     });
   }
