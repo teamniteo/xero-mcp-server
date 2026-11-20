@@ -1,6 +1,7 @@
 import { BankTransaction, Invoice, ManualJournal } from "xero-node";
 import { xeroClient } from "../clients/xero-client.js";
 import { getClientHeaders } from "./get-client-headers.js";
+import { trackingSignature } from "./line-item-tracking.js";
 
 // XERO_WRITE_MODE=restricted limits what this server can change in Xero to
 // what a bookkeeper's assistant may do without posting anything final:
@@ -123,6 +124,7 @@ export interface BankTransactionFingerprint {
   date: string; // YYYY-MM-DD
   subTotal: number;
   reference?: string;
+  tracking?: string; // trackingSignature of the lines
 }
 
 // Xero's where-clause GUID and date syntax. The account ID goes into the
@@ -140,12 +142,14 @@ export function isDuplicate(existing: BankTransaction, f: BankTransactionFingerp
     String(existing.type ?? "") === f.type &&
     (existing.contact?.contactID ?? "").toLowerCase() === f.contactId.toLowerCase() &&
     round2(Number(existing.subTotal ?? Number.NaN)) === round2(f.subTotal) &&
-    (existing.reference ?? "") === (f.reference ?? "")
+    (existing.reference ?? "") === (f.reference ?? "") &&
+    // Only when Xero returned the lines; without them tracking can't be told apart.
+    (existing.lineItems === undefined || trackingSignature(existing.lineItems) === (f.tracking ?? ""))
   );
 }
 
 // Refuse a second transaction with the same type, bank account, contact,
-// date, amount and reference. The idempotency key only protects a retry
+// date, amount, reference and tracking. The idempotency key only protects a retry
 // within Xero's key window; this catches the same payload sent again days
 // later.
 export async function assertNoDuplicateBankTransaction(f: BankTransactionFingerprint): Promise<void> {
@@ -160,17 +164,17 @@ export async function assertNoDuplicateBankTransaction(f: BankTransactionFingerp
     xeroClient.tenantId,
     undefined,
     duplicateWhereClause(f),
-    undefined,
-    undefined,
-    undefined,
-    undefined,
+    undefined, // order
+    1, // page: Xero returns line items (and so tracking) only on paged requests
+    undefined, // unitdp
+    1000, // pageSize
     undefined, // references
     getClientHeaders(),
   );
   const dup = (res.body.bankTransactions ?? []).find((t) => isDuplicate(t, f));
   if (dup) {
     throw new RestrictedModeError(
-      `a ${f.type} bank transaction with this account, contact, date, amount and reference already exists (${dup.bankTransactionID})`,
+      `a ${f.type} bank transaction with this account, contact, date, amount, reference and tracking already exists (${dup.bankTransactionID})`,
     );
   }
 }

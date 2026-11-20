@@ -3,13 +3,7 @@ import { updateXeroInvoice } from "../../handlers/update-xero-invoice.handler.js
 import { DeepLinkType, getDeepLink } from "../../helpers/get-deeplink.js";
 import { CreateXeroTool } from "../../helpers/create-xero-tool.js";
 import { Invoice } from "xero-node";
-
-const trackingSchema = z.object({
-  name: z.string().describe("The name of the tracking category. Can be obtained from the list-tracking-categories tool"),
-  option: z.string().describe("The name of the tracking option. Can be obtained from the list-tracking-categories tool"),
-  trackingCategoryID: z.string().describe("The ID of the tracking category. \
-    Can be obtained from the list-tracking-categories tool"),
-});
+import { lineItemTrackingSchema } from "../../helpers/line-item-tracking.js";
 
 const lineItemSchema = z.object({
   description: z.string().describe("The description of the line item"),
@@ -20,9 +14,7 @@ const lineItemSchema = z.object({
   itemCode: z.string().describe("The item code of the line item - can be obtained from the list-items tool \
     If the item was not populated in the original invoice, \
     add without an item code unless the user has told you to add an item code.").optional(),
-  tracking: z.array(trackingSchema).describe("Up to 2 tracking categories and options can be added to the line item. \
-    Can be obtained from the list-tracking-categories tool. \
-    Only use if prompted by the user.").optional(),
+  tracking: lineItemTrackingSchema,
 });
 
 const UpdateInvoiceTool = CreateXeroTool(

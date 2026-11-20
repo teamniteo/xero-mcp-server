@@ -4,6 +4,7 @@ import { formatError } from "../helpers/format-error.js";
 import { Invoice, LineItemTracking } from "xero-node";
 import { getClientHeaders } from "../helpers/get-client-headers.js";
 import { assertInvoiceIsDraft } from "../helpers/write-mode.js";
+import { resolveLineItemTracking } from "../helpers/line-item-tracking.js";
 
 interface InvoiceLineItem {
   description: string;
@@ -38,7 +39,7 @@ async function updateInvoice(
   contactId?: string,
 ): Promise<Invoice | undefined> {
   const invoice: Invoice = {
-    lineItems: lineItems,
+    lineItems: lineItems ? await resolveLineItemTracking(lineItems) : undefined,
     reference: reference,
     dueDate: dueDate,
     date: date,

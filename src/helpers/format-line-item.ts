@@ -3,6 +3,7 @@ import { formatTracking } from "./line-item-tracking.js";
 
 export const formatLineItem = (lineItem: LineItem): string => {
   return [
+    `Line Item ID: ${lineItem.lineItemID}`,
     `Item ID: ${lineItem.item}`,
     `Item Code: ${lineItem.itemCode}`,
     `Description: ${lineItem.description}`,

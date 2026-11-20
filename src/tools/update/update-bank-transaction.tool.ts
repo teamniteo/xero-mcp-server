@@ -2,16 +2,7 @@ import { z } from "zod";
 import { CreateXeroTool } from "../../helpers/create-xero-tool.js";
 import { updateXeroBankTransaction } from "../../handlers/update-xero-bank-transaction.handler.js";
 import { bankTransactionDeepLink } from "../../consts/deeplinks.js";
-import { lineItemTrackingSchema } from "../../helpers/line-item-tracking.js";
-
-const lineItemSchema = z.object({
-  description: z.string(),
-  quantity: z.number(),
-  unitAmount: z.number(),
-  accountCode: z.string(),
-  taxType: z.string(),
-  tracking: lineItemTrackingSchema,
-});
+import { bankTransactionLineItemSchema as lineItemSchema } from "../../helpers/bank-transaction-line-item.js";
 
 const UpdateBankTransactionTool = CreateXeroTool(
   "update-bank-transaction",
@@ -25,6 +16,7 @@ const UpdateBankTransactionTool = CreateXeroTool(
     contactId: z.string().optional(),
     lineItems: z.array(lineItemSchema).optional().describe(
       "All line items must be provided. Any line items not provided will be removed. Including existing line items. \
+      Pass each existing line's lineItemID; a line with lineItemID and no tracking keeps its tracking, tracking: [] removes it. \
       Do not modify line items that have not been specified by the user",
     ),
     reference: z.string().optional(),
