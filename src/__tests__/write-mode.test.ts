@@ -10,7 +10,7 @@ const wm = await import("../helpers/write-mode.js");
 
 describe("write mode", () => {
   beforeEach(() => {
-    vi.stubEnv("XERO_AUTH", "keychain");
+    vi.stubEnv("XERO_AUTH", "pkce");
     vi.stubEnv("XERO_WRITE_MODE", "");
   });
   afterEach(() => {
@@ -18,7 +18,7 @@ describe("write mode", () => {
     vi.clearAllMocks();
   });
 
-  it("defaults to restricted with keychain auth, full otherwise", () => {
+  it("defaults to restricted with PKCE auth, full otherwise", () => {
     expect(wm.writeMode()).toBe("restricted");
     vi.stubEnv("XERO_AUTH", "");
     expect(wm.writeMode()).toBe("full");

@@ -8,7 +8,7 @@ import {
 } from "xero-node";
 
 import { ensureError } from "../helpers/ensure-error.js";
-import { KeychainStore } from "../auth/keychain.js";
+import { FileStore } from "../auth/token-file.js";
 import { pickTenant, TokenManager } from "../auth/token-manager.js";
 
 dotenv.config();
@@ -17,14 +17,15 @@ const client_id = process.env.XERO_CLIENT_ID;
 const client_secret = process.env.XERO_CLIENT_SECRET;
 const bearer_token = process.env.XERO_CLIENT_BEARER_TOKEN;
 const grant_type = "client_credentials";
-// XERO_AUTH=keychain: PKCE login with a refresh token in the macOS Keychain,
+// XERO_AUTH=pkce: PKCE login with a refresh token in the file XERO_TOKEN_FILE,
 // pinned to the org named XERO_TENANT_NAME. See src/auth/.
-const keychain_auth = process.env.XERO_AUTH === "keychain";
+const pkce_auth = process.env.XERO_AUTH === "pkce";
+const token_file = process.env.XERO_TOKEN_FILE;
 const tenant_name = process.env.XERO_TENANT_NAME;
 
-if (keychain_auth) {
-  if (!client_id || !tenant_name) {
-    throw Error("XERO_AUTH=keychain needs XERO_CLIENT_ID and XERO_TENANT_NAME");
+if (pkce_auth) {
+  if (!client_id || !tenant_name || !token_file) {
+    throw Error("XERO_AUTH=pkce needs XERO_CLIENT_ID, XERO_TENANT_NAME and XERO_TOKEN_FILE");
   }
 } else if (!bearer_token && (!client_id || !client_secret)) {
   throw Error("Environment Variables not set - please check your .env file");
@@ -230,15 +231,16 @@ class BearerTokenXeroClient extends MCPXeroClient {
   }
 }
 
-class KeychainXeroClient extends MCPXeroClient {
+class PkceXeroClient extends MCPXeroClient {
   private readonly tokens: TokenManager;
 
   constructor(
     clientId: string,
     private readonly tenantName: string,
+    tokenFile: string,
   ) {
     super();
-    this.tokens = new TokenManager(clientId, new KeychainStore());
+    this.tokens = new TokenManager(clientId, new FileStore(tokenFile));
   }
 
   async authenticate(): Promise<void> {
@@ -253,12 +255,12 @@ class KeychainXeroClient extends MCPXeroClient {
   // Never fall back to the first connected org; see pickTenant.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   override async updateTenants(): Promise<any[]> {
-    throw new Error("updateTenants is disabled with XERO_AUTH=keychain");
+    throw new Error("updateTenants is disabled with XERO_AUTH=pkce");
   }
 }
 
-export const xeroClient = keychain_auth
-  ? new KeychainXeroClient(client_id!, tenant_name!)
+export const xeroClient = pkce_auth
+  ? new PkceXeroClient(client_id!, tenant_name!, token_file!)
   : bearer_token
   ? new BearerTokenXeroClient({
       bearerToken: bearer_token,
