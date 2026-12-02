@@ -16,7 +16,7 @@ const main = async () => {
 
   writeMode(); // refuse to start on an unknown XERO_WRITE_MODE
 
-  if (process.env.XERO_AUTH === "keychain") {
+  if (process.env.XERO_AUTH === "pkce") {
     // Fail at start, not on the first tool call: a missing login or an org
     // name that does not match should stop the server outright.
     const { xeroClient } = await import("./clients/xero-client.js");

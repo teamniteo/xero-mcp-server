@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MemoryStore } from "../auth/keychain.js";
+import { MemoryStore } from "../auth/token-file.js";
 import {
   accessKey,
   LOCK_STALE_MS,
@@ -85,7 +85,7 @@ describe("TokenManager", () => {
   });
 });
 
-describe("TokenManager without repeated Keychain reads", () => {
+describe("TokenManager without repeated token file reads", () => {
   it("serves a valid token from memory", async () => {
     const { store, tm } = setup();
     const get = vi.spyOn(store, "get");

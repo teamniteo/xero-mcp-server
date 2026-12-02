@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { SecretStore } from "./keychain.js";
+import { SecretStore } from "./token-file.js";
 
 export const TOKEN_URL = "https://identity.xero.com/connect/token";
 export const CONNECTIONS_URL = "https://api.xero.com/connections";
@@ -12,7 +12,7 @@ export const CONNECTIONS_URL = "https://api.xero.com/connections";
 const EXPIRY_MARGIN_MS = 120_000;
 // The lock timings depend on each other:
 //   - a token request is aborted after REQUEST_TIMEOUT_MS, so a live holder
-//     never keeps the lock longer than that plus two Keychain writes;
+//     never keeps the lock longer than that plus two token file writes;
 //   - only a lock older than LOCK_STALE_MS is taken over, which is longer
 //     than any live holder keeps it;
 //   - a waiter waits LOCK_WAIT_MS, longer than LOCK_STALE_MS, so a lock left
@@ -58,7 +58,7 @@ const form = (params: Record<string, string>) =>
 export class TokenManager {
   private inflight: Promise<string> | null = null;
   // The access token this process last saw, so a tool call does not read the
-  // Keychain while the token is still valid.
+  // token file while the token is still valid.
   private memo: CachedAccess | null = null;
 
   constructor(
@@ -86,7 +86,7 @@ export class TokenManager {
   async getAccessToken(): Promise<string> {
     const hit = this.fresh(this.memo);
     if (hit) return hit;
-    // Concurrent tool calls in this process share one Keychain read and, if
+    // Concurrent tool calls in this process share one token file read and, if
     // needed, one refresh.
     this.inflight ??= this.load().finally(() => {
       this.inflight = null;
@@ -115,7 +115,7 @@ export class TokenManager {
 
     const refreshToken = this.store.get(refreshKey(this.clientId));
     if (!refreshToken) {
-      throw new Error("No Xero login found in the Keychain. Run: xero-mcp-server login");
+      throw new Error("No Xero login found in the token file. Run: xero-mcp-server login");
     }
     const body = await this.requestToken(
       { grant_type: "refresh_token", client_id: this.clientId, refresh_token: refreshToken },
@@ -125,7 +125,7 @@ export class TokenManager {
     if (!body.refresh_token) throw new Error("Xero's token refresh returned no refresh token.");
     // If another process took the lock over, it is refreshing too, and
     // whichever token it saves is the one Xero still accepts. Writing ours
-    // over it would leave a dead token in the Keychain.
+    // over it would leave a dead token in the token file.
     if (!stillOwner()) {
       throw new Error(`Lost ${this.lockDir} during the token refresh; retry the call.`);
     }

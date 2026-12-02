@@ -16,14 +16,14 @@ import { trackingSignature } from "./line-item-tracking.js";
 // tracking, payroll, contact edits) is not registered at all. The list is an
 // allowlist, so a write tool added upstream stays off until it is reviewed.
 //
-// With XERO_AUTH=keychain the mode defaults to restricted; "full" restores
+// With XERO_AUTH=pkce the mode defaults to restricted; "full" restores
 // upstream behaviour. Any other value refuses to start.
 export type WriteMode = "full" | "restricted";
 
 export function writeMode(): WriteMode {
   const v = process.env.XERO_WRITE_MODE;
   if (v === undefined || v === "") {
-    return process.env.XERO_AUTH === "keychain" ? "restricted" : "full";
+    return process.env.XERO_AUTH === "pkce" ? "restricted" : "full";
   }
   if (v !== "full" && v !== "restricted") {
     throw new Error(`XERO_WRITE_MODE must be "full" or "restricted", not "${v}"`);

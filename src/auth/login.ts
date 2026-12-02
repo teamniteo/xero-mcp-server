@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, IncomingMessage, Server, ServerResponse } from "node:http";
-import { KeychainStore } from "./keychain.js";
+import { FileStore } from "./token-file.js";
 import { TokenManager } from "./token-manager.js";
 
 export const AUTHORIZE_URL = "https://login.xero.com/identity/connect/authorize";
@@ -121,11 +121,13 @@ function catchRedirect(redirectUri: string): Promise<URLSearchParams> {
 }
 
 // Authorise this machine against Xero with PKCE (no client secret) and store
-// the refresh token in the Keychain. Approve every org the server instances
+// the refresh token in the file XERO_TOKEN_FILE. Approve every org the server instances
 // will need in the one Xero consent screen: all of them share this login.
 export async function login(): Promise<void> {
   const clientId = process.env.XERO_CLIENT_ID;
   if (!clientId) throw new Error("Set XERO_CLIENT_ID to the PKCE app's client ID.");
+  const tokenFile = process.env.XERO_TOKEN_FILE;
+  if (!tokenFile) throw new Error("Set XERO_TOKEN_FILE to where the refresh token is kept.");
   const redirectUri = process.env.XERO_REDIRECT_URI ?? DEFAULT_REDIRECT_URI;
   const scopes = process.env.XERO_SCOPES?.split(/\s+/).filter(Boolean) ?? DEFAULT_SCOPES;
 
@@ -144,12 +146,12 @@ export async function login(): Promise<void> {
   const code = q.get("code");
   if (!code) throw new Error("Xero redirected back without a code.");
 
-  const manager = new TokenManager(clientId, new KeychainStore());
+  const manager = new TokenManager(clientId, new FileStore(tokenFile));
   const accessToken = await manager.exchangeCode(code, verifier, redirectUri);
   const orgs = (await manager.connections(accessToken)).filter(
     (c) => c.tenantType === "ORGANISATION",
   );
-  console.error("Logged in. Refresh token stored in the Keychain.");
+  console.error(`Logged in. Refresh token stored in ${tokenFile}.`);
   console.error("Orgs this login can reach (use the exact name as XERO_TENANT_NAME):");
   for (const o of orgs) console.error(`  ${o.tenantName}`);
 }
