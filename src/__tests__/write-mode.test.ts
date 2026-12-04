@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const getBankTransactions = vi.fn();
 const getManualJournal = vi.fn();
+const getInvoices = vi.fn();
 vi.mock("../clients/xero-client.js", () => ({
-  xeroClient: { tenantId: "t", accountingApi: { getBankTransactions, getManualJournal } },
+  xeroClient: { tenantId: "t", accountingApi: { getBankTransactions, getManualJournal, getInvoices } },
 }));
 
 const wm = await import("../helpers/write-mode.js");
@@ -152,5 +153,109 @@ describe("write mode", () => {
 
   it("needs an explicit date for the duplicate check", async () => {
     await expect(wm.assertNoDuplicateBankTransaction({ ...fp, date: "" })).rejects.toThrow("explicit date");
+  });
+
+  describe("invoice duplicates", () => {
+    const inv = {
+      type: "ACCREC" as never,
+      contactId: CON,
+      date: "2026-11-25",
+      currencyCode: "USD",
+      lineItems: [{ quantity: 1, unitAmount: 15304.77, taxType: "NONE" }],
+    };
+
+    it("builds Xero's where clause, refusing ids that are not GUIDs", async () => {
+      expect(wm.invoiceDuplicateWhereClause(inv)).toBe(
+        `Contact.ContactID==guid("${CON}") && Date==DateTime(2026,11,25) && Status!="DELETED" && Status!="VOIDED"`,
+      );
+      await expect(wm.assertNoDuplicateInvoice({ ...inv, contactId: "nope" })).rejects.toThrow("not a Xero contact ID");
+      expect(getInvoices).not.toHaveBeenCalled();
+    });
+
+    it("needs an explicit date and currency", async () => {
+      await expect(wm.assertNoDuplicateInvoice({ ...inv, date: "" })).rejects.toThrow("explicit date");
+      await expect(wm.assertNoDuplicateInvoice({ ...inv, currencyCode: "" })).rejects.toThrow("explicit currencyCode");
+      expect(getInvoices).not.toHaveBeenCalled();
+    });
+
+    it("refuses a second invoice with the same contact, date, currency and amount", async () => {
+      getInvoices.mockResolvedValueOnce({
+        body: { invoices: [{ invoiceNumber: "INV-1037", type: "ACCREC", currencyCode: "USD", subTotal: 15304.77, lineItems: [{ taxType: "NONE", lineAmount: 15304.77 }] }] },
+      });
+      await expect(wm.assertNoDuplicateInvoice(inv)).rejects.toThrow("already exists (INV-1037)");
+    });
+
+    it.each([
+      ["SUP-102", "SUP-101", false],
+      ["SUP-101", "SUP-101", true],
+      [undefined, "SUP-101", true],
+      ["SUP-101", undefined, true],
+    ] as const)("compares incoming supplier number %s with stored number %s", async (incoming, stored, duplicate) => {
+      getInvoices.mockResolvedValueOnce({ body: { invoices: [{
+        type: "ACCPAY", currencyCode: "USD", invoiceNumber: stored, subTotal: 15304.77,
+        lineItems: [{ lineAmount: 15304.77, taxType: "NONE" }],
+      }] } });
+      const result = wm.assertNoDuplicateInvoice({ ...inv, type: "ACCPAY" as never, supplierInvoiceNumber: incoming });
+      if (duplicate) await expect(result).rejects.toThrow("already exists");
+      else await expect(result).resolves.toBeUndefined();
+    });
+
+    it("allows an invoice with the same subtotal but different tax treatment", async () => {
+      getInvoices.mockResolvedValueOnce({ body: { invoices: [{
+        type: "ACCREC", currencyCode: "USD", subTotal: 15304.77,
+        lineItems: [{ taxType: "OUTPUT", lineAmount: 15304.77, taxAmount: 3060.95 }],
+      }] } });
+      await expect(wm.assertNoDuplicateInvoice(inv)).resolves.toBeUndefined();
+    });
+
+    it("matches an inclusive invoice when net amounts and tax codes agree", async () => {
+      getInvoices.mockResolvedValueOnce({ body: { invoices: [{
+        type: "ACCREC", currencyCode: "USD", subTotal: 100, invoiceNumber: "INV-TAX",
+        lineAmountTypes: "Inclusive",
+        lineItems: [{ taxType: "OUTPUT", lineAmount: 120, taxAmount: 20 }],
+      }] } });
+      await expect(wm.assertNoDuplicateInvoice({
+        ...inv, lineItems: [{ quantity: 1, unitAmount: 100, taxType: "OUTPUT" }],
+      })).rejects.toThrow("already exists (INV-TAX)");
+    });
+
+    it("preserves taxable line boundaries and ignores line order", async () => {
+      const amounts = [25.06, 25.61, 25.63];
+      const existing = { type: "ACCREC", currencyCode: "USD", invoiceNumber: "INV-TAX",
+        subTotal: 76.30, total: 87.74, lineItems: amounts.map(lineAmount => ({ lineAmount, taxType: "OUTPUT" })) };
+      const incoming = (values: number[]) => ({
+        ...inv, lineItems: values.map(unitAmount => ({ quantity: 1, unitAmount, taxType: "OUTPUT" })),
+      });
+      getInvoices.mockResolvedValue({ body: { invoices: [existing] } });
+      await expect(wm.assertNoDuplicateInvoice(incoming([76.30]))).resolves.toBeUndefined();
+      await expect(wm.assertNoDuplicateInvoice(incoming([25.63, 25.06, 25.61]))).rejects.toThrow("INV-TAX");
+    });
+
+    it("checks a second page when the first is full", async () => {
+      getInvoices.mockResolvedValueOnce({ body: { invoices: Array(1000).fill({ type: "ACCPAY" }) } });
+      getInvoices.mockResolvedValueOnce({ body: { invoices: [{
+        type: "ACCREC", currencyCode: "USD", subTotal: 15304.77, invoiceNumber: "INV-1001",
+        lineItems: [{ taxType: "NONE", lineAmount: 15304.77 }],
+      }] } });
+      await expect(wm.assertNoDuplicateInvoice(inv)).rejects.toThrow("INV-1001");
+      expect(getInvoices.mock.calls.map(args => args[8])).toEqual([1, 2]);
+    });
+
+    it("lets the same day's invoice in the other currency through", async () => {
+      getInvoices.mockResolvedValueOnce({
+        body: { invoices: [{ invoiceNumber: "INV-1038", type: "ACCREC", currencyCode: "EUR", subTotal: 2204.35 }] },
+      });
+      await expect(wm.assertNoDuplicateInvoice(inv)).resolves.toBeUndefined();
+      getInvoices.mockResolvedValueOnce({
+        body: { invoices: [{ invoiceNumber: "INV-9", type: "ACCREC", currencyCode: "EUR", subTotal: 15304.77 }] },
+      });
+      await expect(wm.assertNoDuplicateInvoice(inv)).resolves.toBeUndefined();
+    });
+
+    it("does not check in full mode", async () => {
+      vi.stubEnv("XERO_WRITE_MODE", "full");
+      await expect(wm.assertNoDuplicateInvoice({ ...inv, date: "" })).resolves.toBeUndefined();
+      expect(getInvoices).not.toHaveBeenCalled();
+    });
   });
 });

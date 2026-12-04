@@ -40,6 +40,7 @@ const ListBankTransactionsTool = CreateXeroTool(
         ...(bankTransactions?.map((transaction) => ({
           type: "text" as const,
           text: [
+            `Type: ${transaction.type ?? "Unknown"}`,
             `Bank Transaction ID: ${transaction.bankTransactionID}`,
             `Bank Account: ${transaction.bankAccount.name} (${transaction.bankAccount.accountID})`,
             transaction.contact
