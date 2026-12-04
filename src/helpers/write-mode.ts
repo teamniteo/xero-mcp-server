@@ -1,4 +1,4 @@
-import { BankTransaction, Invoice, ManualJournal } from "xero-node";
+import { BankTransaction, Invoice, LineAmountTypes, ManualJournal } from "xero-node";
 import { xeroClient } from "../clients/xero-client.js";
 import { getClientHeaders } from "./get-client-headers.js";
 import { trackingSignature } from "./line-item-tracking.js";
@@ -93,7 +93,7 @@ export function requireIdempotencyKey(key: string | undefined): string | undefin
   if (!isRestricted()) return key;
   if (!key || key.trim().length < 8) {
     throw new RestrictedModeError(
-      "create-bank-transaction needs an idempotencyKey (at least 8 characters) derived from the source document and line",
+      "this write needs an idempotencyKey (at least 8 characters) derived from the source document and line",
     );
   }
   return key.trim();
@@ -176,5 +176,113 @@ export async function assertNoDuplicateBankTransaction(f: BankTransactionFingerp
     throw new RestrictedModeError(
       `a ${f.type} bank transaction with this account, contact, date, amount, reference and tracking already exists (${dup.bankTransactionID})`,
     );
+  }
+}
+
+export interface InvoiceFingerprint {
+  supplierInvoiceNumber?: string;
+  type: Invoice.TypeEnum;
+  contactId: string;
+  date: string; // YYYY-MM-DD
+  currencyCode: string;
+  lineItems: { quantity: number; unitAmount: number; taxType: string }[];
+}
+
+export function invoiceDuplicateWhereClause(f: InvoiceFingerprint): string {
+  if (!GUID.test(f.contactId)) {
+    throw new RestrictedModeError(`contactId "${f.contactId}" is not a Xero contact ID (GUID)`);
+  }
+  const [y, m, d] = f.date.split("-").map(Number);
+  return `Contact.ContactID==guid("${f.contactId}") && Date==DateTime(${y},${m},${d}) && Status!="DELETED" && Status!="VOIDED"`;
+}
+
+// Xero rounds tax on each taxable line. Only NONE lines can be combined
+// without changing the amount payable through per-line tax rounding.
+function taxSignature(lines: { taxType: string; amount: number }[]): string {
+  let untaxedCents = 0;
+  const taxableLines: string[] = [];
+  for (const { taxType, amount } of lines) {
+    const cents = Math.round(amount * 100);
+    if (taxType === "NONE") untaxedCents += cents;
+    else taxableLines.push(JSON.stringify([taxType, cents]));
+  }
+  return JSON.stringify([untaxedCents, taxableLines.sort()]);
+}
+
+export function isDuplicateInvoice(existing: Invoice, f: InvoiceFingerprint): boolean {
+  if (
+    String(existing.type) !== String(f.type) ||
+    String(existing.currencyCode) !== f.currencyCode ||
+    existing.subTotal !== bankTransactionSubTotal(f.lineItems)
+  ) return false;
+
+  if (
+    f.type === Invoice.TypeEnum.ACCPAY &&
+    f.supplierInvoiceNumber?.trim() && existing.invoiceNumber?.trim() &&
+    existing.invoiceNumber.trim() !== f.supplierInvoiceNumber.trim()
+  ) return false;
+
+  if (!existing.lineItems?.length) {
+    throw new RestrictedModeError("cannot compare tax on the existing invoice without its line items");
+  }
+  const taxableLines = [];
+  for (const line of existing.lineItems) {
+    if (line.lineAmount === undefined && line.quantity === undefined) continue; // Description-only line
+    if (line.lineAmount === undefined || !line.taxType) {
+      throw new RestrictedModeError("cannot compare tax on an incomplete invoice line");
+    }
+    const taxIncluded = existing.lineAmountTypes === LineAmountTypes.Inclusive ? line.taxAmount ?? 0 : 0;
+    taxableLines.push({ taxType: line.taxType, amount: line.lineAmount - taxIncluded });
+  }
+  const actual = taxSignature(taxableLines);
+  const expected = taxSignature(f.lineItems.map(line => ({
+    taxType: line.taxType,
+    amount: bankTransactionSubTotal([line]),
+  })));
+  return actual === expected;
+}
+
+// Refuse a second invoice to the same contact on the same date, in the same
+// currency and for the same amount, unless it is deleted or voided. The
+// reference is left out on purpose: invoices made by hand carry none, and those
+// are the duplicates this has to catch. Same reason as for
+// bank transactions: the idempotency key only covers a retry within Xero's
+// key window.
+export async function assertNoDuplicateInvoice(f: InvoiceFingerprint): Promise<void> {
+  if (!isRestricted()) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) {
+    throw new RestrictedModeError("create-invoice needs an explicit date (YYYY-MM-DD)");
+  }
+  if (!/^[A-Z]{3}$/.test(f.currencyCode)) {
+    throw new RestrictedModeError("create-invoice needs an explicit currencyCode (e.g. EUR)");
+  }
+  const pageSize = 1000;
+  for (let page = 1; ; page++) {
+    const res = await xeroClient.accountingApi.getInvoices(
+      xeroClient.tenantId,
+      undefined, // ifModifiedSince
+      invoiceDuplicateWhereClause(f),
+      undefined, // order
+      undefined, // iDs
+      undefined, // invoiceNumbers
+      undefined, // contactIDs
+      undefined, // statuses
+      page,
+      undefined, // includeArchived
+      undefined, // createdByMyApp
+      undefined, // unitdp
+      undefined, // summaryOnly: a summary may leave out SubTotal, which the match needs
+      pageSize,
+      undefined, // searchTerm
+      getClientHeaders(),
+    );
+    const invoices = res.body.invoices ?? [];
+    const dup = invoices.find((i) => isDuplicateInvoice(i, f));
+    if (dup) {
+      throw new RestrictedModeError(
+        `an invoice to this contact with this date, currency and amount already exists (${dup.invoiceNumber ?? dup.invoiceID})`,
+      );
+    }
+    if (invoices.length < pageSize) return;
   }
 }

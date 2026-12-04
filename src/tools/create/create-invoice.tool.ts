@@ -32,11 +32,16 @@ const CreateInvoiceTool = CreateXeroTool(
       ACCPAY is for purchase invoices, Accounts Payable invoices, supplier invoices, or bills. \
       If the type is not specified, the default is ACCREC."),
     reference: z.string().describe("A reference number for the invoice.").optional(),
-    date: z.string().describe("The date the invoice was created (YYYY-MM-DD format).").optional(),
+    date: z.string().describe("The date the invoice was created (YYYY-MM-DD format). Required in restricted write mode.").optional(),
+    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("The due date (YYYY-MM-DD format). Defaults to 30 days after the invoice date.").optional(),
+    currencyCode: z.string().regex(/^[A-Z]{3}$/).describe("ISO currency code, e.g. EUR or USD. Required in restricted write mode.").optional(),
+    idempotencyKey: z.string()
+      .optional()
+      .describe("Stable key derived from the source document and line, e.g. 'paddle:<Wise transfer ID>'. Required in restricted write mode; reuse the same key when retrying the same request."),
   },
-  async ({ contactId, lineItems, type, reference, date }) => {
+  async ({ contactId, lineItems, type, reference, date, dueDate, currencyCode, idempotencyKey }) => {
     const xeroInvoiceType = type === "ACCREC" ? Invoice.TypeEnum.ACCREC : Invoice.TypeEnum.ACCPAY;
-    const result = await createXeroInvoice(contactId, lineItems, xeroInvoiceType, reference, date);
+    const result = await createXeroInvoice(contactId, lineItems, xeroInvoiceType, reference, date, dueDate, currencyCode, idempotencyKey);
     if (result.isError) {
       return {
         content: [
@@ -67,7 +72,8 @@ const CreateInvoiceTool = CreateXeroTool(
             `Contact: ${invoice?.contact?.name}`,
             `Type: ${invoice?.type}`,
             `Date: ${invoice?.date}`,
-            `Total: ${invoice?.total}`,
+            `Due date: ${invoice?.dueDate}`,
+            `Total: ${invoice?.total} ${invoice?.currencyCode ?? ""}`.trim(),
             `Status: ${invoice?.status}`,
             deepLink ? `Link to view: ${deepLink}` : null,
           ]
