@@ -5,19 +5,21 @@ import { formatLineItem } from "../../helpers/format-line-item.js";
 
 const ListBankTransactionsTool = CreateXeroTool(
   "list-bank-transactions",
-  `List all bank transactions in Xero.
-  Ask the user if they want to see bank transactions for a specific bank account,
-  or to see all bank transactions before running.
-  Ask the user if they want the next page of quotes after running this tool if
-  10 bank transactions are returned.
-  If they do, call this tool again with the next page number and the bank account
-  if one was provided in the provided in the previous call.`,
+  `List bank transactions in Xero, newest first.
+  Narrow them by bank account, by contact, or with a Xero where clause, for
+  example Date>=DateTime(2026,11,1). A method on an optional field needs a null
+  guard first: Contact.Name!=null AND Contact.Name.Contains("Heroku"). The filters
+  combine with AND. When a full page comes back, there may be more: call again
+  with the next page number and the same filters.`,
   {
     page: z.number(),
-    bankAccountId: z.string().optional()
+    bankAccountId: z.string().optional().describe("Bank account ID (GUID)"),
+    contactId: z.string().optional().describe("Contact ID (GUID)"),
+    where: z.string().optional().describe("Xero where clause, ANDed with the other filters"),
+    pageSize: z.number().int().min(1).max(100).optional().describe("Transactions per page, 10 by default"),
   },
-  async ({ bankAccountId, page }) => {
-    const response = await listXeroBankTransactions(page, bankAccountId);
+  async ({ bankAccountId, contactId, where, pageSize, page }) => {
+    const response = await listXeroBankTransactions(page, { bankAccountId, contactId, where, pageSize });
     if (response.isError) {
       return {
         content: [
