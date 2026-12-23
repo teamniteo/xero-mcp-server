@@ -7,6 +7,7 @@ import { CreateTools } from "./create/index.js";
 import { DeleteTools } from "./delete/index.js";
 import { GetTools } from "./get/index.js";
 import { ListTools } from "./list/index.js";
+import ApproveInvoiceTool from "./niteo/approve-invoice.tool.js";
 import CreateAttachmentTool from "./niteo/create-attachment.tool.js";
 import { GetBankStatementTool, GetBankSummaryTool, ListBankAccountsTool } from "./niteo/bank-tools.js";
 import { UpdateTools } from "./update/index.js";
@@ -18,7 +19,7 @@ export const TOOL_GROUPS: Array<[ToolGroup, Factory[]]> = [
   ["read", GetTools],
   ["write", [...CreateTools, CreateAttachmentTool]],
   ["read", [...ListTools, ListBankAccountsTool, GetBankSummaryTool, GetBankStatementTool]],
-  ["write", UpdateTools],
+  ["write", [...UpdateTools, ApproveInvoiceTool]],
 ];
 
 // Names of the tools this server registers under the current write mode.

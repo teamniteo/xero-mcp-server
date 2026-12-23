@@ -11,7 +11,7 @@
   - Bank transactions need an `idempotencyKey` and an explicit date, are created with `isReconciled: false`, are refused if one with the same type, account, contact, date, amount and reference exists, and can't be edited once reconciled. Account and contact IDs must be GUIDs.
   - Invoices and manual journals are drafts only, both on create and on update. Write mode checks this itself, in addition to the upstream invoice handlers.
   - New invoices need an `idempotencyKey`, an explicit date and a `currencyCode`, and are refused if one to the same contact with the same date, currency, amount and pretax amounts on each taxable line exists, unless it is deleted or voided. Distinct supplier invoice numbers distinguish bills. Sales invoice references are ignored, so a hand-made invoice without one still counts.
-- **New tools** (`src/tools/niteo/`): `create-attachment` (files under `XERO_ATTACHMENT_ROOT` only), `list-bank-accounts`, `get-bank-summary`, `get-bank-statement` (experimental, calls `Reports/BankStatement` directly).
+- **New tools** (`src/tools/niteo/`): `create-attachment` (files under `XERO_ATTACHMENT_ROOT` only), `list-bank-accounts`, `get-bank-summary`, `get-bank-statement` (experimental, calls `Reports/BankStatement` directly). `approve-invoice` approves a draft or submitted invoice or bill and changes nothing else on it. It is a write tool outside the restricted allowlist, so it exists only with `XERO_WRITE_MODE=full`.
 
 ## Setup
 
