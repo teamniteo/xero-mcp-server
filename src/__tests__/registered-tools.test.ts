@@ -12,7 +12,7 @@ describe("registered tools", () => {
     for (const t of ["create-bank-transaction", "create-manual-journal", "create-attachment", "list-bank-accounts", "get-bank-summary", "list-payments"]) {
       expect(names).toContain(t);
     }
-    for (const t of ["create-payment", "create-credit-note", "update-credit-note", "create-quote", "update-contact", "create-timesheet", "approve-timesheet", "delete-timesheet", "create-item"]) {
+    for (const t of ["create-payment", "create-credit-note", "update-credit-note", "create-quote", "update-contact", "create-timesheet", "approve-timesheet", "delete-timesheet", "create-item", "approve-invoice"]) {
       expect(names).not.toContain(t);
     }
   });
@@ -20,5 +20,6 @@ describe("registered tools", () => {
   it("full mode keeps every upstream tool", () => {
     vi.stubEnv("XERO_WRITE_MODE", "full");
     expect(registeredToolNames()).toContain("create-payment");
+    expect(registeredToolNames()).toContain("approve-invoice");
   });
 });
